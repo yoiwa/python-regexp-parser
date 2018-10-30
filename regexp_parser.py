@@ -12,11 +12,13 @@ __all__ = ('tokenparser', 'ParseError')
 
 class ParseError(Exception): pass
 
-def _remove_named_refs(s):
+def _remove_named_refs(s, quoted=False):
     l = re.split(r'(\\.|\[\^?\]?(?:[^\]\\]|\\.)*\])', s)
     #print(list(enumerate(l)))
     l = [re.sub(r'\(\?P<[^>]+>', '(?:', s) if n % 2 == 0 else s for n, s in enumerate(l)]
-    return "".join(l)
+    l = "".join(l)
+    if quoted: l = "(?:" + l + ")"
+    return l
 
 def tokenparser(rex, **kwargs):
     trans={}
@@ -53,39 +55,50 @@ def tokenparser(rex, **kwargs):
                 mo[kwd] = ff(mo[kwd])
             return f(**mo)
         wrapper._tokenparser_regexp = rex
-        wrapper.repeated = functools.partial(_repeated, wrapper)
+        wrapper.repeated = _repeated(wrapper)
         return wrapper
     return to_wrap
 
-def _repeated(f, sep='', name=None):
-    rex = _remove_named_refs(f._tokenparser_regexp)
-    rex_r = "(?P<r>({}{})*)".format(sep, rex)
-    rex1 = r"(?P<l>{}){}".format(rex, rex_r)
-    rex2 = r"{}{}".format(sep, rex1)
-    name = name or (f.__name__ + "_repeated")
-    robj1 = re.compile(rex1)
-    robj2 = re.compile(rex2)
-    def _rest(s, l):
-        if s == "":
-            return
-        mo = robj2.fullmatch(s)
-        l.append(f(mo.group('l')))
-        _rest(mo.group('r'), l)
-    def _parser(s):
-        if s == None:
-            return None
-        mo = robj1.fullmatch(s)
-        if not mo:
-            raise ParseError(name, s)
-        l = [f(mo.group('l'))]
-        _rest(mo.group('r'), l)
-        return l
-    _parser.__name__ = name
-    _parser._tokenparser_regexp = rex1
-    return _parser
+def _repeated(f):
+    # Make a parser for repeated elements, encoding them to list.
+    def _repeated(sep='', name=None, empty_ok=False):
+        if sep != "":
+            sep = "(?:" + sep + ")"
+        name = name or (f.__name__ + "_repeated")
+        rex_elem = _remove_named_refs(f._tokenparser_regexp, quoted=True)
+
+        rex1 = "(?P<l>{})(?P<r>({}{})*)".format(rex_elem, sep, rex_elem)
+        if empty_ok: rex1 = "(?:" + rex1 + ")?"
+        rex2 = "{}(?P<l>{})(?P<r>({}{})*)".format(sep, rex_elem, sep, rex_elem)
+        robj1 = re.compile(rex1)
+        robj2 = re.compile(rex2)
+
+        def _rest(s, l):
+            if s != "":
+                return l
+            mo = robj2.fullmatch(s)
+            l.append(f(mo.group('l')))
+            _rest(mo.group('r'), l)
+        def _parser(s):
+            if s == None:
+                return None
+            mo = robj1.fullmatch(s)
+            if not mo:
+                raise ParseError(name, s)
+            l = mo.group('l')
+            if l == None:
+                return []
+            l = [f(l)]
+            _rest(mo.group('r'), l)
+            return l
+        _parser.__name__ = name
+        _parser._tokenparser_regexp = rex1
+        return _parser
+    return _repeated
 
 # Usage:
 if __name__ == "__main__":
+
   # Substrings bound to named patterns are passed to keyword arguments.
   @tokenparser(r'(?P<s>\d+)-(?P<t>\d+)')
   def integer_pair(s, t):
@@ -113,9 +126,12 @@ if __name__ == "__main__":
   # Repeated matching can be done by .repeated method.
   # sep is a capture-less regexp matching the separators.
   intpairs = integer_pair.repeated(sep=r'\s+')
-
   assert( intpairs("123-456  789-123   456-789")  ==  [(123, 456), (789, 123), (456, 789)] )
-  
+
+  assert( integer_pair.repeated(empty_ok=True)("")  == [] )
+
+  print("That's all!")
+
 # Limitations:
 #   - Do not use capture pattern references in patterns --
 #     ((?P=), (?(id/name)|), \number are forbidden.
