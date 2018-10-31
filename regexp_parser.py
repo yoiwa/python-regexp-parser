@@ -2,14 +2,15 @@
 # Written by Yutaka OIWA (AIST). (c) 2018 AIST.
 # Retain the above copyright notice for reuse. No warranty.
 
-"""Function wrappers to implement regexp-based string parsers.
+"""Function wrapper to implement regexp-based string parsing.
 
 This small module is to structurally extract information from a single
 string.
  
 It's ability is limited to regular languages (not context-free
-languages for YACC and others, no recursion), but is much compact.  It
-is also flexible when same character behaves differently in several
+languages like YACC etc; in short, no recursion is possible), but is
+very compact.  It is also much flexible than usual lexer-parser
+combination when same character behaves differently in several
 contexts.
 
 Usage examples are at the bottom of this file.
@@ -50,15 +51,22 @@ def tokenparser(rex, **kwargs):
             if a not in robj.groupindex:
                 raise TypeError("keyword argument {} not referenced in pattern".format(a))
     def to_wrap(f):
-        if ARGTEST: inspect.signature(f).bind(**robj.groupindex) # raises TypeError
+        if ARGTEST:
+            if robj.groupindex:
+                inspect.signature(f).bind(**robj.groupindex) # raises TypeError
+            else:
+                inspect.signature(f).bind(*([None] * robj.groups))
         @functools.wraps(f)
         def wrapper(s):
             if s == None: return None
             mo = robj.fullmatch(s)
             if not mo: raise ParseError(f.__name__, s)
-            mo = mo.groupdict()
-            for kwd, ff in trans.items(): mo[kwd] = ff(mo[kwd])
-            return f(**mo)
+            g = mo.groupdict()
+            if g:
+                for kwd, ff in trans.items(): g[kwd] = ff(g[kwd])
+                return f(**g)
+            else:
+                return f(*mo.groups())    
         wrapper._tokenparser_regexp = rex
         wrapper.repeated = _repeated(wrapper)
         return wrapper
@@ -109,20 +117,29 @@ def _repeated(f):
 
 # Usage:
 if __name__ == "__main__":
-  # Substrings bound to named patterns are passed to keyword arguments.
+  def check(s, t): return True if s == t else print("=== expected {!r}, result {!r}".format(s, t)) and False
+
+  # Substrings bound to named patterns are passed as keyword arguments.
   @tokenparser(r'(?P<s>\d+)-(?P<t>\d+)')
   def integer_pair(s, t):
       return int(s), int(t)
 
-  assert( integer_pair('123-456')             ==  (123, 456) )
+  assert(check( integer_pair('123-456')             ,  (123, 456) ))
+
+  # For very simple patterns, unnamed patterns can be used.
+  @tokenparser(r'(\w+)(-)(\w+)')
+  def string_pair_sep(*l):
+      return l
+
+  assert(check( string_pair_sep('abc-def')          ,  ('abc', '-', 'def') ))
 
   # Variables not bound by optional patterns receive Null's.
   @tokenparser(r'(?P<s>\w+)(\s+(?P<t>\w+))?')
   def one_or_two_str(s, t):
       return s, t
 
-  assert( one_or_two_str('abc')               ==  ("abc", None) )
-  assert( one_or_two_str('abc def')           ==  ("abc", "def") )
+  assert(check( one_or_two_str('abc')               ,  ("abc", None) ))
+  assert(check( one_or_two_str('abc def')           ,  ("abc", "def") ))
 
 
   # Subpatterns can be included by formatting string-style quotation.
@@ -131,32 +148,37 @@ if __name__ == "__main__":
   def combined(i, s):
       return [i, s]
 
-  assert( combined('123-456/abc def')         ==  [(123, 456), ("abc", "def")] )
+  assert(check( combined('123-456/abc def')         ,  [(123, 456), ("abc", "def")] ))
 
   # Repeated matching can be done by .repeated method.
   # sep is a capture-less regexp matching the separators.
   intpairs = integer_pair.repeated(sep=r'\s+')
-  assert( intpairs("123-456  789-123   456-789")  ==  [(123, 456), (789, 123), (456, 789)] )
+  assert(check( intpairs("123-456  789-123   456-789")  ,  [(123, 456), (789, 123), (456, 789)] ))
 
   try: intpairs("")
   except ParseError: pass
   else: assert False
   
-  assert( integer_pair.repeated(empty_ok=True)("")  == [] )
+  assert(check( integer_pair.repeated(empty_ok=True)("")  , [] ))
 
-  eis = tokenparser(r'(?P<s>aaa?)')(lambda s: s).repeated(empty_ok=True)
+  eis = tokenparser(r'(aaa?)')(lambda s: s).repeated(empty_ok=True)
 
   # eager tokenization do not work with this case
-  assert( eis("aaaaaaa")                      == ["aaa", "aa", "aa"] )
-  assert( eis("aaaaaa")                       == ["aaa", "aaa"] )
-  assert( eis("aaaaa")                        == ["aaa", "aa"] )
-  assert( eis("aaaa")                         == ["aa", "aa"] )
-  assert( eis("aaa")                          == ["aaa"] )
-  assert( eis("")                             == [] )
+  assert(check( eis("aaaaaaa")                      , ["aaa", "aa", "aa"] ))
+  assert(check( eis("aaaaaa")                       , ["aaa", "aaa"] ))
+  assert(check( eis("aaaaa")                        , ["aaa", "aa"] ))
+  assert(check( eis("aaaa")                         , ["aa", "aa"] ))
+  assert(check( eis("aaa")                          , ["aaa"] ))
+  assert(check( eis("")                             , [] ))
 
   print("That's all, OK!")
 
 # Limitations:
-#   - Do not use capture pattern references in patterns --
+#
+#   - Do not use capture pattern references in patterns:
 #     ((?P=), (?(id/name)|), \number are forbidden.
 #     Group id and names are to be renamed internally.
+#
+#   - Pettern matching is always done with full string.  No ^ or $ is
+#     required (it is natural when parsing a subelement).
+#     When needed, use '.*' outside.
