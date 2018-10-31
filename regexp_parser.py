@@ -5,12 +5,15 @@
 """Function wrappers to implement regexp-based string parsers.
 
 This small module is to structurally extract information from a single
-string.  It's ability is limited to regular languages (not
-context-free languages for YACC and others, no recursion), but is much
-compact.  It is also flexible when same character behaves differently
-in several contexts.
+string.
+ 
+It's ability is limited to regular languages (not context-free
+languages for YACC and others, no recursion), but is much compact.  It
+is also flexible when same character behaves differently in several
+contexts.
 
 Usage examples are at the bottom of this file.
+
 """
 
 __all__ = ('tokenparser', 'ParseError')
@@ -19,6 +22,7 @@ import re, functools, inspect
 ARGTEST=True
 
 class ParseError(Exception): pass
+class _ParserInternalError(Exception): pass
 
 def _remove_named_refs(s, quoted=False):
     l = re.split(r'(\\.|\[\^?\]?(?:[^\]\\]|\\.)*\])', s)
@@ -70,25 +74,37 @@ def _repeated(f):
         rex1 = "(?P<l>{})(?P<r>({}{})*)".format(rex_elem, sep, rex_elem)
         if empty_ok: rex1 = "(?:" + rex1 + ")?"
         robj1 = re.compile(rex1)
-        robj2 = re.compile("{}(?P<l>{})(?P<r>({}{})*)".format(sep, rex_elem, sep, rex_elem))
+        robj2 = re.compile("{}(?P<l>{})".format(sep, rex_elem))
+        robj2s = re.compile("{}(?P<l>{})(?P<r>({}{})*)".format(sep, rex_elem, sep, rex_elem))
 
-        def _rest(s, l):
-            if s == "": return
-            mo = robj2.fullmatch(s)
-            l.append(f(mo.group('l')))
-            _rest(mo.group('r'), l)
-        def _parser(s):
-            if s == None: return None
+        def iter(s):
             mo = robj1.fullmatch(s)
             if not mo: raise ParseError(name, s)
-            l = mo.group('l')
-            if l == None: return []
-            l = [f(l)]
-            _rest(mo.group('r'), l)
-            return l
-        _parser.__name__ = name
-        _parser._tokenparser_regexp = rex1
-        return _parser
+            if s == "": return
+            yield mo.group('l')
+            pos, end = mo.start('r'), len(s)
+            for mo in robj2.finditer(s, pos=pos):
+                assert(mo.start(0) == pos)
+                yield(mo.group('l'))
+                pos = mo.end(0)
+            if pos != end:
+                raise _ParserInternalError("needs full backtrack")
+        def slow_iter(s):
+            mo = robj1.fullmatch(s)
+            while True:
+                yield f(mo.group('l'))
+                s = mo.group('r')
+                if s == "": break
+                mo = robj2s.fullmatch(s)
+        def parser(s):
+            if s == None: return None
+            try: return [f(l) for l in list(iter(s))]
+            except _ParserInternalError:
+                #print("Internal Failure: fallback to slow method")
+                return list(slow_iter(s))
+        parser.__name__ = name
+        parser._tokenparser_regexp = rex1
+        return parser
     return _repeated
 
 # Usage:
@@ -104,11 +120,11 @@ if __name__ == "__main__":
   @tokenparser(r'(?P<s>\w+)(\s+(?P<t>\w+))?')
   def one_or_two_str(s, t):
       return s, t
-  
+
   assert( one_or_two_str('abc')               ==  ("abc", None) )
   assert( one_or_two_str('abc def')           ==  ("abc", "def") )
 
-  
+
   # Subpatterns can be included by formatting string-style quotation.
   # Note that braces in regexp must be doubled in this case.
   @tokenparser(r'{i}/{s}', i=integer_pair, s=one_or_two_str)
@@ -122,14 +138,23 @@ if __name__ == "__main__":
   intpairs = integer_pair.repeated(sep=r'\s+')
   assert( intpairs("123-456  789-123   456-789")  ==  [(123, 456), (789, 123), (456, 789)] )
 
+  try: intpairs("")
+  except ParseError: pass
+  else: assert False
+  
   assert( integer_pair.repeated(empty_ok=True)("")  == [] )
 
-  eis = tokenparser(r'(?P<s>aaa?)')(lambda s: s).repeated()
+  eis = tokenparser(r'(?P<s>aaa?)')(lambda s: s).repeated(empty_ok=True)
 
   # eager tokenization do not work with this case
   assert( eis("aaaaaaa")                      == ["aaa", "aa", "aa"] )
+  assert( eis("aaaaaa")                       == ["aaa", "aaa"] )
+  assert( eis("aaaaa")                        == ["aaa", "aa"] )
+  assert( eis("aaaa")                         == ["aa", "aa"] )
+  assert( eis("aaa")                          == ["aaa"] )
+  assert( eis("")                             == [] )
 
-  print("That's all!")
+  print("That's all, OK!")
 
 # Limitations:
 #   - Do not use capture pattern references in patterns --
