@@ -1,10 +1,10 @@
-# regex_parser_combinators: parsing structured string using regex.
+# regex_parser: parsing structured string using regex.
 # Written by Yutaka OIWA (AIST). (c) 2018 AIST.
 # Retain the above copyright notice for reuse. No warranty.
 
 """Function wrapper to implement regexp-based string parsing.
 
-This small module is to structurally extract information from a single
+This snippet is to structurally extract information from a single
 string.
  
 It's ability is limited to regular languages (not context-free
@@ -19,6 +19,9 @@ Usage examples are at the bottom of this file.
 
 __all__ = ('tokenparser', 'ParseError')
 
+## == CUT HERE to embed
+# regex_parser by Yutaka OIWA (AIST). (c) 2018 AIST.
+# Retain the above copyright notice for reuse. No warranty.
 import re, functools, inspect
 ARGTEST=True
 
@@ -52,10 +55,13 @@ def tokenparser(rex, **kwargs):
                 raise TypeError("keyword argument {} not referenced in pattern".format(a))
     def to_wrap(f):
         if ARGTEST:
-            if robj.groupindex:
-                inspect.signature(f).bind(**robj.groupindex) # raises TypeError
-            else:
-                inspect.signature(f).bind(*([None] * robj.groups))
+            try:
+                if robj.groupindex:
+                    inspect.signature(f).bind(**robj.groupindex) # raises TypeError
+                else:
+                    inspect.signature(f).bind(*([None] * robj.groups))
+            except ValueError:
+                pass # builtin func/type passed?
         @functools.wraps(f)
         def wrapper(s):
             if s == None: return None
@@ -106,14 +112,16 @@ def _repeated(f):
                 mo = robj2s.fullmatch(s)
         def parser(s):
             if s == None: return None
-            try: return [f(l) for l in list(iter(s))]
+            try: l = list(iter(s))
             except _ParserInternalError:
                 #print("Internal Failure: fallback to slow method")
                 return list(slow_iter(s))
+            return [f(e) for e in l]
         parser.__name__ = name
         parser._tokenparser_regexp = rex1
         return parser
     return _repeated
+### == CUT HERE
 
 # Usage:
 if __name__ == "__main__":
@@ -161,7 +169,7 @@ if __name__ == "__main__":
   
   assert(check( integer_pair.repeated(empty_ok=True)("")  , [] ))
 
-  eis = tokenparser(r'(aaa?)')(lambda s: s).repeated(empty_ok=True)
+  eis = tokenparser(r'(aaa?)')(str).repeated(empty_ok=True)
 
   # eager tokenization do not work with this case
   assert(check( eis("aaaaaaa")                      , ["aaa", "aa", "aa"] ))
