@@ -1,28 +1,34 @@
 # regex_parser_combinators: parsing structured string using regex.
 # Written by Yutaka OIWA (AIST). (c) 2018 AIST.
-# Retain the above copyright notice to reuse. No warranty.
+# Retain the above copyright notice for reuse. No warranty.
 
-"""Function wrappers to implement regexp-based parsers."""
+"""Function wrappers to implement regexp-based string parsers.
 
-import re, functools
-import inspect
-ARGTEST=True
+This small module is to structurally extract information from a single
+string.  It's ability is limited to regular languages (not
+context-free languages for YACC and others, no recursion), but is much
+compact.  It is also flexible when same character behaves differently
+in several contexts.
+
+Usage examples are at the bottom of this file.
+"""
 
 __all__ = ('tokenparser', 'ParseError')
+
+import re, functools, inspect
+ARGTEST=True
 
 class ParseError(Exception): pass
 
 def _remove_named_refs(s, quoted=False):
     l = re.split(r'(\\.|\[\^?\]?(?:[^\]\\]|\\.)*\])', s)
-    #print(list(enumerate(l)))
     l = [re.sub(r'\(\?P<[^>]+>', '(?:', s) if n % 2 == 0 else s for n, s in enumerate(l)]
     l = "".join(l)
     if quoted: l = "(?:" + l + ")"
     return l
 
 def tokenparser(rex, **kwargs):
-    trans={}
-    subrex={}
+    trans, subrex = ({}, {})
     if kwargs:
         for kwd, var in kwargs.items():
             if type(var) == str:
@@ -40,19 +46,14 @@ def tokenparser(rex, **kwargs):
             if a not in robj.groupindex:
                 raise TypeError("keyword argument {} not referenced in pattern".format(a))
     def to_wrap(f):
-        if ARGTEST:
-            inspect.signature(f).bind(**robj.groupindex)
-            # raises TypeError
+        if ARGTEST: inspect.signature(f).bind(**robj.groupindex) # raises TypeError
         @functools.wraps(f)
         def wrapper(s):
-            if s == None:
-                return None
+            if s == None: return None
             mo = robj.fullmatch(s)
-            if not mo:
-                raise ParseError(f.__name__, s)
+            if not mo: raise ParseError(f.__name__, s)
             mo = mo.groupdict()
-            for kwd, ff in trans.items():
-                mo[kwd] = ff(mo[kwd])
+            for kwd, ff in trans.items(): mo[kwd] = ff(mo[kwd])
             return f(**mo)
         wrapper._tokenparser_regexp = rex
         wrapper.repeated = _repeated(wrapper)
@@ -62,32 +63,26 @@ def tokenparser(rex, **kwargs):
 def _repeated(f):
     # Make a parser for repeated elements, encoding them to list.
     def _repeated(sep='', name=None, empty_ok=False):
-        if sep != "":
-            sep = "(?:" + sep + ")"
+        if sep != "": sep = "(?:" + sep + ")"
         name = name or (f.__name__ + "_repeated")
         rex_elem = _remove_named_refs(f._tokenparser_regexp, quoted=True)
 
         rex1 = "(?P<l>{})(?P<r>({}{})*)".format(rex_elem, sep, rex_elem)
         if empty_ok: rex1 = "(?:" + rex1 + ")?"
-        rex2 = "{}(?P<l>{})(?P<r>({}{})*)".format(sep, rex_elem, sep, rex_elem)
         robj1 = re.compile(rex1)
-        robj2 = re.compile(rex2)
+        robj2 = re.compile("{}(?P<l>{})(?P<r>({}{})*)".format(sep, rex_elem, sep, rex_elem))
 
         def _rest(s, l):
-            if s != "":
-                return l
+            if s == "": return
             mo = robj2.fullmatch(s)
             l.append(f(mo.group('l')))
             _rest(mo.group('r'), l)
         def _parser(s):
-            if s == None:
-                return None
+            if s == None: return None
             mo = robj1.fullmatch(s)
-            if not mo:
-                raise ParseError(name, s)
+            if not mo: raise ParseError(name, s)
             l = mo.group('l')
-            if l == None:
-                return []
+            if l == None: return []
             l = [f(l)]
             _rest(mo.group('r'), l)
             return l
@@ -98,7 +93,6 @@ def _repeated(f):
 
 # Usage:
 if __name__ == "__main__":
-
   # Substrings bound to named patterns are passed to keyword arguments.
   @tokenparser(r'(?P<s>\d+)-(?P<t>\d+)')
   def integer_pair(s, t):
@@ -129,6 +123,11 @@ if __name__ == "__main__":
   assert( intpairs("123-456  789-123   456-789")  ==  [(123, 456), (789, 123), (456, 789)] )
 
   assert( integer_pair.repeated(empty_ok=True)("")  == [] )
+
+  eis = tokenparser(r'(?P<s>aaa?)')(lambda s: s).repeated()
+
+  # eager tokenization do not work with this case
+  assert( eis("aaaaaaa")                      == ["aaa", "aa", "aa"] )
 
   print("That's all!")
 
