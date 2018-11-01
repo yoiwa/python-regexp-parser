@@ -29,7 +29,7 @@ Usage examples are at the bottom of this file.
 
 __all__ = ('tokenparser', 'ParseError')
 
-## == CUT HERE to embed
+##== COPY BELOW for embedded-use
 # regex_parser by Yutaka OIWA (AIST). (c) 2018 AIST.
 # Retain the above copyright notice for reuse. No warranty.
 import re, functools, inspect
@@ -101,16 +101,18 @@ def tokenparser(rex, **kwargs):
             elif nargs in ('*', (0,)):     simple, empty_ok, mn, mx = True, True, 0, ''
             elif nargs in ('?', (0,1)):    simple, empty_ok, mn, mx = True, True, 0, 0
             else:
+                simple = False
+                                                                #cut below: numeric-nargs
                 if isinstance(nargs, int): nargs = (nargs, nargs)
                 if len(nargs) > 2 or not isinstance(nargs[0], int): raise ValueError
-                simple, empty_ok, mn = False, (nargs[0] == 0), (nargs[0] - 1)
+                empty_ok, mn = (nargs[0] == 0), (nargs[0] - 1)
                 if empty_ok: mn += 1
                 if not 0 <= mn: raise ValueError
                 if len(nargs) == 1: mx = ''
                 else:
                     mx = (nargs[1] - 1)
                     if mx < mn: raise ValueError
-
+                                                                #cut above: numeric-nargs
             if sep != "": sep = "(?:" + sep + ")"
             name = name or (f.__name__ + "_repeated")
             rex_elem = _remove_named_refs(f._tokenparser_regexp, quoted=True)
@@ -150,39 +152,31 @@ def tokenparser(rex, **kwargs):
                     l = list(slow_iter_infty(s))
                 return [f(e) for e in l]
 
-            ## can be cut if numeric nargs is not used
+            ##cut below: if numeric-nargs is not used
             re_cache = {}
             def slow_iter_bounded_sub(m,n):
                 if m == n == 0:
                     def iter0(s):
-                        if s != "": raise _FastScanFailure("iter0 internal")
+                        if s != "": raise _ParserInternalError("iter0 internal")
                     return iter0
                 if n == 1 and (m == 0 or m == 1):
                     r = re.compile("{}(?P<l>{}){}".format(sep, rex_elem, ("?", "")[m]))
                     def iter1(s):
                         mo = re.fullmatch(r, s)
                         if mo.group('l'): yield mo.group('l')
-                        elif m == 1:      raise _FastScanFailure("iter1 internal")
+                        elif m == 1:      raise _ParserInternalError("iter1 internal")
                     return iter1
                 half_n = 1 << ((n-1).bit_length() - 1)
-                if (1 <= m < n): pt = ('CAT', (m, m), (0, n-m))
-                elif (n == m): pt = ('CAT', (half_n, half_n), (n - half_n, n - half_n))
+                if (1 <= m < n): pt = ('', (m, m), (0, n-m))
+                elif (n == m): pt = ('', (half_n, half_n), (n - half_n, n - half_n))
                 elif (m == 0):
-                    if n == half_n * 2 - 1: pt = ('OPT1', (half_n, half_n), (0, n - half_n))
-                    elif n == half_n * 2:   pt = ('CAT', (0, n-1), (0, 1))
-                    else:                   pt = ('OR', (half_n, n), (0, half_n - 1))
+                    if n == half_n * 2 - 1: pt = ('?', (half_n, half_n), (0, n - half_n))
+                    elif n == half_n * 2:   pt = ('', (0, n-1), (0, 1))
+                    else:                   pt = ('|', (half_n, n), (0, half_n - 1))
                 if pt in re_cache: rrr = re_cache[pt]
                 else:
                     r = sep + rex_elem
-                    if pt[0] == 'OPT1':
-                        rr = "(?P<l>({}){})?(?P<r>({}){})".format(r, _irange(pt[1]), r, _irange(pt[2]))
-                        eok = True, False
-                    elif pt[0] == 'OR':
-                        rr = "(?P<l>({}){})|(?P<r>({}){})".format(r, _irange(pt[1]), r, _irange(pt[2]))
-                        eok = True, True
-                    elif pt[0] == 'CAT':
-                        rr = "(?P<l>({}){})(?P<r>({}){})".format(r, _irange(pt[1]), r, _irange(pt[2]))
-                        eok = False, False
+                    rr = "(?P<l>({}){}){}(?P<r>({}){})".format(r, _irange(pt[1]), pt[0], r, _irange(pt[2]))
                     rrr = re_cache[pt] = re.compile(rr)
                 i1 = slow_iter_bounded_sub(*pt[1])
                 i2 = slow_iter_bounded_sub(*pt[2])
@@ -191,10 +185,10 @@ def tokenparser(rex, **kwargs):
                     if not mo: raise _FastScanFailure(rrr, s)
                     if mo.group('l') != None:
                         yield from i1(mo.group('l'))
-                    else: assert(eok[0])
+                    else: assert(pt[0] != '')
                     if mo.group('r') != None:
                         yield from i2(mo.group('r'))
-                    else: assert(eok[1] and mo.group('l')  != None)
+                    else: assert(pt[0] == '|' and mo.group('l') != None)
                 return iter_mn
 
             def repeated_parser_bounded(m,n):
@@ -245,11 +239,14 @@ def tokenparser(rex, **kwargs):
                         l = list(slow_iter_m(s))
                     return [f(e) for e in l]
                 return parse
-            # end omit part without nargs
+            ##cut above: if numeric-nargs is not used
 
             if (simple):     repeated_parser = repeated_parser_simple
+                                                                #cut below: numeric-nargs
             elif (mx == ''): repeated_parser = repeated_parser_halfbounded(mn)
-            else:            repeated_parser = repeated_parser_bounded(mn, mx)
+            elif True:       repeated_parser = repeated_parser_bounded(mn, mx)
+                                                                #cut above: numeric-nargs
+            else: raise ValueError("numeric nargs support omitted")
             repeated_parser.__name__ = name
             repeated_parser._tokenparser_regexp = rex1
             repeated_parser.repeated = repeated(repeated_parser)
@@ -257,8 +254,7 @@ def tokenparser(rex, **kwargs):
         return repeated_wrapper
 
     return to_wrap
-
-### == CUT HERE
+##== COPY ABOVE for embedded-use
 
 # Usage:
 if __name__ == "__main__":
@@ -354,6 +350,7 @@ if __name__ == "__main__":
     assert(check_fail( eis,("a") ))
     assert(check( eis("")                             , [] ))
 
+##cut below: numeric-nargs
     assert(check_fail( ei.repeated(nargs=7), ("aaaaaaaaaaaa") ))
     assert(check( ei.repeated(nargs=6)("aaaaaaaaaaaa")    , ["aa", "aa", "aa", "aa", "aa", "aa"] ))
     assert(check( ei.repeated(nargs=5)("aaaaaaaaaaaa")    , ["aaa", "aaa", "aa", "aa", "aa"] ))
@@ -373,6 +370,7 @@ if __name__ == "__main__":
     assert(check( ei.repeated(nargs=(2,))("aaaaaaaa")     , ["aaa", "aaa", "aa"] ))
     assert(check( ei.repeated(nargs=(1,))("aaaaaaaa")     , ["aaa", "aaa", "aa"] ))
     assert(check( ei.repeated(nargs=(0,))("aaaaaaaa")     , ["aaa", "aaa", "aa"] ))
+##cut above: numeric-nargs
 
     s = "x-s-a-b-c-b-q-b-c-b-a-b-c-r-a-e"
     # "x -s-a-b-c -b-q -b-c -b-a-b-c -r-a-e"
