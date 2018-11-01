@@ -24,7 +24,7 @@ Usage examples are at the bottom of this file.
 #     Group id and names are renamed internally.
 #
 #   - Pettern matching is always done with full string.  No ^ or $ is
-#     required (it is natural when parsing a subelement).
+#     required (it is natural behavior to parse a subelement).
 #     When substring match is really needed, put '.*' around.
 
 __all__ = ('tokenparser', 'ParseError')
@@ -49,6 +49,7 @@ def _remove_named_refs(s, quoted=False):
     return l
 
 def tokenparser(rex, **kwargs):
+    "wraps a string-to-value function to create a regexp parser."
     trans, subrex = {}, {}
     if kwargs:
         for kwd, var in kwargs.items():
@@ -90,18 +91,19 @@ def tokenparser(rex, **kwargs):
 
     # Make a parser for repeated elements, encoding them to list.
     def repeated(f):
+        "return a regexp parser for repeation."
         def _irange(p):
-            return '*' if p == (0, '') else '+' if p == (1, '') else '?' if p == (0, 1) \
-                else ("{%d,}" % p[0]) if p[1] == '' else ("{%d,%d}" % p)
+            return (('*' if p[0] == 0 else '+' if p[0] == 1 else ("{%d,}" % p[0])) if p[1] == ''\
+                    else '?' if p == (0, 1) else ("{%d,%d}" % p))
 
         def repeated_wrapper(sep='', name=None, nargs='+'):
-            if nargs in ('+', (1,), None): empty_ok, mn, mx = False, 0, ''
-            elif nargs in ('*', (0,)):     empty_ok, mn, mx = True, 0, ''
-            elif nargs in ('?', (0,1)):    empty_ok, mn, mx = True, 0, 0
+            if nargs in ('+', (1,), None): simple, empty_ok, mn, mx = True, False, 0, ''
+            elif nargs in ('*', (0,)):     simple, empty_ok, mn, mx = True, True, 0, ''
+            elif nargs in ('?', (0,1)):    simple, empty_ok, mn, mx = True, True, 0, 0
             else:
                 if isinstance(nargs, int): nargs = (nargs, nargs)
                 if len(nargs) > 2 or not isinstance(nargs[0], int): raise ValueError
-                empty_ok, mn = (nargs[0] == 0), (nargs[0] - 1)
+                simple, empty_ok, mn = False, (nargs[0] == 0), (nargs[0] - 1)
                 if empty_ok: mn += 1
                 if not 0 <= mn: raise ValueError
                 if len(nargs) == 1: mx = ''
@@ -148,7 +150,7 @@ def tokenparser(rex, **kwargs):
                     l = list(slow_iter_infty(s))
                 return [f(e) for e in l]
 
-            ## can be cut if nargs is not used
+            ## can be cut if numeric nargs is not used
             re_cache = {}
             def slow_iter_bounded_sub(m,n):
                 if m == n == 0:
@@ -245,9 +247,9 @@ def tokenparser(rex, **kwargs):
                 return parse
             # end omit part without nargs
 
-            if (mx == '' and mn == 0): repeated_parser = repeated_parser_simple
-            elif (mx == ''):           repeated_parser = repeated_parser_halfbounded(mn)
-            else:                      repeated_parser = repeated_parser_bounded(mn, mx)
+            if (simple):     repeated_parser = repeated_parser_simple
+            elif (mx == ''): repeated_parser = repeated_parser_halfbounded(mn)
+            else:            repeated_parser = repeated_parser_bounded(mn, mx)
             repeated_parser.__name__ = name
             repeated_parser._tokenparser_regexp = rex1
             repeated_parser.repeated = repeated(repeated_parser)
@@ -324,9 +326,9 @@ if __name__ == "__main__":
     assert(check_fail(intpairs,("") ))
 
     # Repeat count can be specified by '+', '*', int, (int,) or (int, int).
-    assert(check( integer_pair.repeated(nargs='*')("")  , [] ))
-    assert(check( integer_pair.repeated(nargs=(0,1))("") , [] ))
-    assert(check( integer_pair.repeated(nargs=(0,1))("123-456")  , [(123, 456)] ))
+    assert(check( integer_pair.repeated(nargs='*')("") , [] ))
+    assert(check( integer_pair.repeated(nargs='?')("") , [] ))
+    assert(check( integer_pair.repeated(nargs='?')("123-456")  , [(123, 456)] ))
 
     # Repeated matching can also be included inside other parsers.
     @tokenparser(r'(?P<tag>\w+):\s*{pairs}', pairs=intpairs)
