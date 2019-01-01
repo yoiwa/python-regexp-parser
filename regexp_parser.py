@@ -148,7 +148,7 @@ def tokenparser(rex, **kwargs):
                 if s == None: return None
                 try: l = list(fast_iter(s)) # fast_iter may fail: do not call wrapper here
                 except _FastScanFailure as e:
-                    print("Fast scan failed: fallback to slow method: " + str(e))
+                    if _REGEXP_PARSER_DEBUG: print("Fast scan failed: fallback to slow method: " + str(e))
                     l = list(slow_iter_infty(s))
                 return [f(e) for e in l]
 
@@ -256,7 +256,8 @@ def tokenparser(rex, **kwargs):
     return to_wrap
 ##== COPY ABOVE for embedded-use
 
-# Usage:
+# Usage examples and test cases
+
 if __name__ == "__main__":
     _REGEXP_PARSER_DEBUG = True
 
@@ -337,6 +338,8 @@ if __name__ == "__main__":
     intpairslist = intpairs.repeated(sep=r'\s*/\s*')
     assert(check( intpairslist("123-456  789-123 / 456-789"), [[(123, 456), (789, 123)], [(456, 789)]] ))
 
+    # Corner-case tests
+    
     # eager tokenization does not work with some cases.
     ei = tokenparser(r'(aaa?)')(str)
     eis = ei.repeated(nargs='*')
@@ -370,6 +373,39 @@ if __name__ == "__main__":
     assert(check( ei.repeated(nargs=(2,))("aaaaaaaa")     , ["aaa", "aaa", "aa"] ))
     assert(check( ei.repeated(nargs=(1,))("aaaaaaaa")     , ["aaa", "aaa", "aa"] ))
     assert(check( ei.repeated(nargs=(0,))("aaaaaaaa")     , ["aaa", "aaa", "aa"] ))
+##cut above: numeric-nargs
+
+    # same with non-eager regexp
+    ei = tokenparser(r'(aaa??)')(str)
+    eis = ei.repeated(nargs='*')
+
+    assert(check( eis("aaaaaaa")                      , ["aa", "aa", "aaa"] ))
+    assert(check( eis("aaaaaa")                       , ["aa", "aa", "aa"] ))
+    assert(check( eis("aaaaa")                        , ["aa", "aaa"] ))
+    assert(check( eis("aaaa")                         , ["aa", "aa"] ))
+    assert(check( eis("aaa")                          , ["aaa"] ))
+    assert(check( eis("aa")                           , ["aa"] ))
+    assert(check_fail( eis,("a") ))
+    assert(check( eis("")                             , [] ))
+
+##cut below: numeric-nargs
+    assert(check_fail( ei.repeated(nargs=7), ("aaaaaaaaaaaa") ))
+    assert(check( ei.repeated(nargs=6)("aaaaaaaaaaaa")    , ["aa", "aa", "aa", "aa", "aa", "aa"] ))
+    assert(check( ei.repeated(nargs=5)("aaaaaaaaaaaa")    , ["aa", "aa", "aa", "aaa", "aaa"] ))
+    assert(check( ei.repeated(nargs=4)("aaaaaaaaaaaa")    , ["aaa", "aaa", "aaa", "aaa"] ))
+    assert(check_fail( ei.repeated(nargs=3),("aaaaaaaaaaaa") ))
+
+    assert(check( ei.repeated(nargs=5, sep=' ?')("aaaaa aaaaaaa")  , ["aa", "aaa", "aa", "aa", "aaa"] ))
+    assert(check( ei.repeated(nargs=5, sep=' ?')("aaaaaa aaaaaa")  , ["aa", "aa", "aa", "aaa", "aaa"] ))
+    assert(check( ei.repeated(nargs=5, sep=' ?')("aaaaaaa aaaaa")  , ["aa", "aa", "aaa", "aa", "aaa"] ))
+
+    assert(check( ei.repeated(nargs=(4,5))("aaaaaaaa")    , ["aa", "aa", "aa", "aa"] ))
+    assert(check( ei.repeated(nargs=(2,4))("aaaaaaaa")    , ["aa", "aa", "aa", "aa"] ))
+    assert(check( ei.repeated(nargs=(2,3))("aaaaaaaa")    , ["aa", "aaa", "aaa"] ))
+
+    assert(check_fail( ei.repeated(nargs=(5,)), ("aaaaaaaa") ))
+    assert(check( ei.repeated(nargs=(4,))("aaaaaaaa")     , ["aa", "aa", "aa", "aa"] ))
+    assert(check( ei.repeated(nargs=(3,))("aaaaaaaa")     , ["aa", "aa", "aa", "aa"] ))
 ##cut above: numeric-nargs
 
     s = "x-s-a-b-c-b-q-b-c-b-a-b-c-r-a-e"
