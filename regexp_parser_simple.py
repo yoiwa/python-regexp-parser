@@ -1,0 +1,280 @@
+# regex_parser: parsing structured string using regex.
+# Written by Yutaka OIWA (AIST). (c) 2018 AIST.
+# Retain the above copyright notice for reuse. No warranty.
+
+"""Function wrapper to implement regexp-based string parsing.
+
+This is a micro-library to extract information from a short string
+with some structures.  The library assists parsing of structured data
+by supporting sub-string extraction, sub-patterns, optional and
+repeated patterns.
+
+Its parsing ability is limited to regular languages (not context-free
+languages like YACC etc; in short, no recursion is possible), but the
+code is very compact.  It is also more flexible than usual
+lexer-parser combination when same characters behave differently in
+several contexts.
+
+"""
+
+# Limitations:
+#
+#   - Do not use capture pattern references in patterns:
+#     ((?P=), (?(id/name)|), \number are forbidden.
+#     Group id and names are renamed internally.
+#
+#   - Pattern matching is always done with full string.  No ^ or $ is
+#     required.
+#     When substring match is really needed, put '.*' around.
+
+__all__ = ('tokenparser', 'ParseError')
+
+##== COPY BELOW for embedded-use
+# regex_parser by Yutaka OIWA (AIST). (c) 2018 AIST.
+# Retain the above copyright notice for reuse. No warranty.
+import re, functools, inspect
+global _REGEXP_PARSER_DEBUG
+_REGEXP_PARSER_ARGTEST=True
+_REGEXP_PARSER_DEBUG=False
+
+class ParseError(Exception): pass
+class _ParserInternalError(Exception): pass
+class _FastScanFailure(Exception): pass
+
+def _remove_named_refs(s, quoted=False):
+    l = re.split(r'(\\.|\[\^?\]?(?:[^\]\\]|\\.)*\])', s)
+    l = [re.sub(r'\(\?P<[^>]+>', '(?:', s) if n % 2 == 0 else s for n, s in enumerate(l)]
+    l = "".join(l)
+    if quoted: l = "(?:" + l + ")"
+    return l
+
+def tokenparser(rex, **kwargs):
+    "wraps a string-to-value function to create a regexp parser."
+    trans, subrex = {}, {}
+    if kwargs:
+        for kwd, var in kwargs.items():
+            if type(var) == str:
+                subrex[kwd] = var
+            else:
+                trans[kwd] = var
+                subrex[kwd] = "(?P<{}>{})".format(kwd, _remove_named_refs(var._tokenparser_regexp))
+        try:
+            rex = rex.format_map(subrex)
+        except KeyError as e:
+            raise TypeError("required keyword argument {} (referenced from parser pattern) not given".format(e.args[0]))
+    robj = re.compile(rex)
+    if _REGEXP_PARSER_ARGTEST:
+        for a in trans:
+            if a not in robj.groupindex:
+                raise TypeError("keyword argument {} not referenced in pattern".format(a))
+    def to_wrap(f):
+        if _REGEXP_PARSER_ARGTEST:
+            try:
+                if robj.groupindex: inspect.signature(f).bind(**robj.groupindex) # raises TypeError
+                else:               inspect.signature(f).bind(*([None] * robj.groups))
+            except ValueError:
+                pass # builtin func/type passed?
+        @functools.wraps(f)
+        def wrapper(s):
+            if s == None: return None
+            mo = robj.fullmatch(s)
+            if not mo: raise ParseError(f.__name__, s)
+            g = mo.groupdict()
+            if g:
+                for kwd, ff in trans.items(): g[kwd] = ff(g[kwd])
+                return f(**g)
+            else:
+                return f(*mo.groups())    
+        wrapper._tokenparser_regexp = rex
+        wrapper.repeated = repeated(wrapper)
+        return wrapper
+
+    # Make a parser for repeated elements, encoding them to list.
+    def repeated(f):
+        "return a regexp parser for repeation."
+        def _irange(p):
+            return (('*' if p[0] == 0 else '+' if p[0] == 1 else ("{%d,}" % p[0])) if p[1] == ''\
+                    else '?' if p == (0, 1) else ("{%d,%d}" % p))
+
+        def repeated_wrapper(sep='', name=None, nargs='+'):
+            if nargs in ('+', (1,), None): simple, empty_ok, mn, mx = True, False, 0, ''
+            elif nargs in ('*', (0,)):     simple, empty_ok, mn, mx = True, True, 0, ''
+            elif nargs in ('?', (0,1)):    simple, empty_ok, mn, mx = True, True, 0, 0
+            else:
+                simple = False
+            if sep != "": sep = "(?:" + sep + ")"
+            name = name or (f.__name__ + "_repeated")
+            rex_elem = _remove_named_refs(f._tokenparser_regexp, quoted=True)
+
+            if mx == 0: rex1 = "(?P<l>{})(?P<r>)".format(rex_elem, sep, rex_elem)
+            else:       rex1 = "(?P<l>{})(?P<r>({}{}){})".format(rex_elem, sep, rex_elem, _irange((mn, mx)))
+            if empty_ok: rex1 = "(?:" + rex1 + ")?"
+            robj1 = re.compile(rex1)
+            robj2 = re.compile("{}(?P<l>{})".format(sep, rex_elem))
+            robj2s = re.compile("{}(?P<l>{})(?P<r>({}{})*)".format(sep, rex_elem, sep, rex_elem))
+
+            def fast_iter(s):
+                mo = robj1.fullmatch(s)
+                if not mo: raise ParseError(name, s)
+                if s == "": return
+                yield mo.group('l')
+                pos = mo.start('r')
+                for mo in robj2.finditer(s, pos=pos):
+                    if not (mo.start(0) == pos):
+                        raise _FastScanFailure("scan skipped some character")
+                    yield(mo.group('l'))
+                    pos = mo.end(0)
+                if pos != len(s):
+                    raise _FastScanFailure("character remaining after fast scan")
+            def slow_iter_infty(s):
+                mo = robj1.fullmatch(s)
+                while True:
+                    yield mo.group('l')
+                    s = mo.group('r')
+                    if s == "": break
+                    mo = robj2s.fullmatch(s)
+            def repeated_parser_simple(s):
+                if s == None: return None
+                try: l = list(fast_iter(s)) # fast_iter may fail: do not call wrapper here
+                except _FastScanFailure as e:
+                    if _REGEXP_PARSER_DEBUG: print("Fast scan failed: fallback to slow method: " + str(e))
+                    l = list(slow_iter_infty(s))
+                return [f(e) for e in l]
+
+
+            if (simple):     repeated_parser = repeated_parser_simple
+            else: raise ValueError("numeric nargs support omitted")
+            repeated_parser.__name__ = name
+            repeated_parser._tokenparser_regexp = rex1
+            repeated_parser.repeated = repeated(repeated_parser)
+            return repeated_parser
+        return repeated_wrapper
+
+    return to_wrap
+##== COPY ABOVE for embedded-use
+
+# Usage examples and test cases
+
+if __name__ == "__main__":
+    _REGEXP_PARSER_DEBUG = True
+
+    def check(s, t):
+        if s == t:
+            print("=== result {!r}".format(s))
+            return True
+        else:
+            print("*** expected {!r}, result {!r}".format(t, s))
+            return False
+    def check_fail(f, v):
+        try:
+            f(v)
+            print("*** expected failure, not failed ({})".format((f, v)))
+            return False
+        except ParseError:
+            print("=== result: failed as expected")
+            return True
+
+    # Substrings bound to named patterns are passed as keyword arguments.
+    @tokenparser(r'(?P<s>\d+)-(?P<t>\d+)')
+    def integer_pair(s, t):
+        return int(s), int(t)
+  
+    assert(check( integer_pair('123-456')             ,  (123, 456) ))
+
+    # For very simple patterns, unnamed patterns can be used.
+    @tokenparser(r'(\w+)(-)(\w+)')
+    def string_pair_sep(*l):
+        return l
+
+    assert(check( string_pair_sep('abc-def')          ,  ('abc', '-', 'def') ))
+
+    # Variables not bound by optional patterns receive None's.
+    @tokenparser(r'(?P<s>\w+)(\s+(?P<t>\w+))?')
+    def one_or_two_str(s, t):
+        return s, t
+
+    assert(check( one_or_two_str('abc')               ,  ("abc", None) ))
+    assert(check( one_or_two_str('abc def')           ,  ("abc", "def") ))
+
+    # Subpatterns can be included by formatting string-style quotation.
+    # Translated values for subpatterns are passed as named argument.
+    # Note that original braces in regexp must be doubled in this case.
+    @tokenparser(r'{i}/{s}', i=integer_pair, s=one_or_two_str)
+    def combined(i, s):
+        return [i, s]
+
+    assert(check( combined('123-456/abc def')         ,  [(123, 456), ("abc", "def")] ))
+
+    @tokenparser(r'({i}|{s})', i=integer_pair, s=one_or_two_str)
+    def choice(i, s):
+        return i or s
+
+    assert(check( choice('123-456')                   ,  (123, 456) ))
+    assert(check( choice('abc')                       ,  ("abc", None) ))
+
+    # Repeated matching can be done by .repeated method.
+    # sep is a capture-less regexp matching with the separators.
+    intpairs = integer_pair.repeated(sep=r'\s+')
+    assert(check( intpairs("123-456  789-123   456-789")  ,  [(123, 456), (789, 123), (456, 789)] ))
+
+    assert(check_fail(intpairs,("") ))
+
+    # Repeat count can be specified by '+', '*', int, (int,) or (int, int).
+    assert(check( integer_pair.repeated(nargs='*')("") , [] ))
+    assert(check( integer_pair.repeated(nargs='?')("") , [] ))
+    assert(check( integer_pair.repeated(nargs='?')("123-456")  , [(123, 456)] ))
+
+    # Repeated matching can also be included inside other parsers.
+    @tokenparser(r'(?P<tag>\w+):\s*{pairs}', pairs=intpairs)
+    def tagged_intpairs(tag, pairs):
+        return {tag: pairs}
+
+    assert(check( tagged_intpairs("abc: 123-456  789-123") , {"abc": [(123, 456), (789, 123)]} ))
+
+    # Repeated matching can also be repeated, if you want.
+    intpairslist = intpairs.repeated(sep=r'\s*/\s*')
+    assert(check( intpairslist("123-456  789-123 / 456-789"), [[(123, 456), (789, 123)], [(456, 789)]] ))
+
+    # Corner-case tests
+    
+    # eager tokenization does not work with some cases.
+    ei = tokenparser(r'(aaa?)')(str)
+    eis = ei.repeated(nargs='*')
+
+    assert(check( eis("aaaaaaa")                      , ["aaa", "aa", "aa"] ))
+    assert(check( eis("aaaaaa")                       , ["aaa", "aaa"] ))
+    assert(check( eis("aaaaa")                        , ["aaa", "aa"] ))
+    assert(check( eis("aaaa")                         , ["aa", "aa"] ))
+    assert(check( eis("aaa")                          , ["aaa"] ))
+    assert(check( eis("aa")                           , ["aa"] ))
+    assert(check_fail( eis,("a") ))
+    assert(check( eis("")                             , [] ))
+
+
+    # same with non-eager regexp
+    ei = tokenparser(r'(aaa??)')(str)
+    eis = ei.repeated(nargs='*')
+
+    assert(check( eis("aaaaaaa")                      , ["aa", "aa", "aaa"] ))
+    assert(check( eis("aaaaaa")                       , ["aa", "aa", "aa"] ))
+    assert(check( eis("aaaaa")                        , ["aa", "aaa"] ))
+    assert(check( eis("aaaa")                         , ["aa", "aa"] ))
+    assert(check( eis("aaa")                          , ["aaa"] ))
+    assert(check( eis("aa")                           , ["aa"] ))
+    assert(check_fail( eis,("a") ))
+    assert(check( eis("")                             , [] ))
+
+
+    s = "x-s-a-b-c-b-q-b-c-b-a-b-c-r-a-e"
+    # "x -s-a-b-c -b-q -b-c -b-a-b-c -r-a-e"
+    # "x -s-a-b -c-b -q-b-c-b -a-b -c-r-a-e"
+
+    r0 = tokenparser(r'(?P<s>x|-s-a-b(-c)?|-b-q|-c-b|-q-b-c-b|-b-c|-b-a-b-c|-a-b|-c-r-a-e|-r-a-e)')\
+         (lambda s: s)
+    r1 = tokenparser(r'(?P<s>x|-s-a-b(-c)?|-b-q|-c-b|-q-b-c-b|-b-c|-b-a-b-c|-a-b|-c-r-a-e)')\
+         (lambda s: s)
+
+    assert(check( r0.repeated()(s) , "x -s-a-b-c -b-q -b-c -b-a-b-c -r-a-e".split() ))
+    assert(check( r1.repeated()(s) , "x -s-a-b -c-b -q-b-c-b -a-b -c-r-a-e".split() ))
+    
+    print("That's all, OK!")

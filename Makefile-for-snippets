@@ -1,0 +1,8 @@
+all: regexp_parser_simple.py regexp_parser.snippet regexp_parser_simple.snippet
+
+regexp_parser_simple.py: regexp_parser.py
+	sed -e '/cut below.* numeric-nargs/,/cut above.* numeric-nargs/d' $< > $@
+
+%.snippet: %.py
+	sed -e '1,/== COPY BELOW.* embedded-use/d' \
+	    -e '/== COPY ABOVE.* embedded-use/,$$d' $< > $@
