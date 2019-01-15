@@ -4,16 +4,16 @@
 
 """Function wrapper to implement regexp-based string parsing.
 
-This snippet is to structurally extract information from a single
-string.
- 
-It's ability is limited to regular languages (not context-free
-languages like YACC etc; in short, no recursion is possible), but is
-very compact.  It is also much flexible than usual lexer-parser
-combination when same character behaves differently in several
-contexts.
+This is a micro-library to extract information from a short string
+with some structures.  The library assists parsing of structured data
+by supporting sub-string extraction, sub-patterns, optional and
+repeated patterns.
 
-Usage examples are at the bottom of this file.
+Its parsing ability is limited to regular languages (not context-free
+languages like YACC etc; in short, no recursion is possible), but the
+code is very compact.  It is also more flexible than usual
+lexer-parser combination when same characters behave differently in
+several contexts.
 
 """
 
@@ -23,8 +23,8 @@ Usage examples are at the bottom of this file.
 #     ((?P=), (?(id/name)|), \number are forbidden.
 #     Group id and names are renamed internally.
 #
-#   - Pettern matching is always done with full string.  No ^ or $ is
-#     required (it is natural behavior to parse a subelement).
+#   - Pattern matching is always done with full string.  No ^ or $ is
+#     required.
 #     When substring match is really needed, put '.*' around.
 
 __all__ = ('tokenparser', 'ParseError')
@@ -291,7 +291,7 @@ if __name__ == "__main__":
 
     assert(check( string_pair_sep('abc-def')          ,  ('abc', '-', 'def') ))
 
-    # Variables not bound by optional patterns receive Null's.
+    # Variables not bound by optional patterns receive None's.
     @tokenparser(r'(?P<s>\w+)(\s+(?P<t>\w+))?')
     def one_or_two_str(s, t):
         return s, t
