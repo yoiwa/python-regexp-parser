@@ -1,6 +1,9 @@
 # regex_parser: parsing structured string using regex.
-# Written by Yutaka OIWA (AIST). (c) 2018 AIST.
-# Retain the above copyright notice for reuse. No warranty.
+# (c) 2018 National Institute of Advanced Industrial Science and Technology.
+# A part of make-password [AIST program registration #H30PRO-2263].
+# Retain the above copyright notices for reuse. No warranty.
+#
+# Written by Yutaka OIWA <y.oiwa@aist.go.jp>.
 
 """Function wrapper to implement regexp-based string parsing.
 
@@ -30,8 +33,9 @@ several contexts.
 __all__ = ('tokenparser', 'ParseError')
 
 ##== COPY BELOW for embedded-use
-# regex_parser by Yutaka OIWA (AIST). (c) 2018 AIST.
+# regex_parser. (c) 2018 AIST [a part of reg #H30PRO-2263].
 # Retain the above copyright notice for reuse. No warranty.
+# Written by Yutaka OIWA <y.oiwa@aist.go.jp>.
 import re, functools, inspect
 global _REGEXP_PARSER_DEBUG
 _REGEXP_PARSER_ARGTEST=True
@@ -101,7 +105,7 @@ def tokenparser(rex, **kwargs):
             elif nargs in ('*', (0,)):     simple, empty_ok, mn, mx = True, True, 0, ''
             elif nargs in ('?', (0,1)):    simple, empty_ok, mn, mx = True, True, 0, 0
             else:
-                simple = False
+                simple, mx, mn, empty_ok = False, False, False, False
             if sep != "": sep = "(?:" + sep + ")"
             name = name or (f.__name__ + "_repeated")
             rex_elem = _remove_named_refs(f._tokenparser_regexp, quoted=True)
@@ -151,6 +155,7 @@ def tokenparser(rex, **kwargs):
         return repeated_wrapper
 
     return to_wrap
+## end of regex_parser snippet. (c) 2018 AIST.
 ##== COPY ABOVE for embedded-use
 
 # Usage examples and test cases

@@ -22,7 +22,7 @@ The micro-library currently provides four variants of implementations.
 The files `regexp_parser.py` and `regexp_parser_simple.py` are
 provided as usual, importable python modules.
 
-Files `regexp_parser.snippet` and `regexp_parser_simple.nippet` can be
+Files `regexp_parser.snippet` and `regexp_parser_simple.snippet` can be
 copy-pasted in verbatim into your python code.  It is especially
 useful for a script needed to be a single file.  Please retain
 copyright phrases at the beginning of these snippets when used.
@@ -92,7 +92,7 @@ def one_or_two_str(s, t):
 # one_or_two_str('abc def') ==  ("abc", "def")
 ```
 
-Please note that "unbound" are different from "empty".
+Please note that "unbound" is different from "empty".
 
 ``` python
 @tokenparser(r'(.)(.?)')
@@ -114,8 +114,8 @@ syntax in the regexp.  Parser functions for subpatterns are passed
 as named arguments to `tokenparser`.  Note that original braces in
 regexp must be doubled in this case.
 
-Strings matching to the subpattern are first interpreted using
-subpattern parser functions, and then passed to the outer function.
+Strings matching to subpatterns are first interpreted using
+subpattern parser functions, and then passed to the outer functions.
 This enables reuse of existing parser functions with interpretations.
 
 ``` python
@@ -140,9 +140,9 @@ Optional sub patterns are also useful.
 ### Repeation
 
 Repeated matching can be done by `.repeated` (pseudo) method of parser
-functions.  The result is automatically encoded to a list.
+functions.  Results are automatically encoded to lists.
 
-The method will receive following parameters.
+The method will receive following parameters:
 
 `sep`: separators between parsed elements, specified by a capture-less regexp.
 The default separator is an empty string.
@@ -157,7 +157,7 @@ intpairs = integer_pair.repeated(sep=r'\s+')
 one of characters `+`, `*`, or `?`.
 Each character corresponds to the repeat directives in
 regular expressions (one or more, zero or more, zero or one).
-By default, the parser will require one or more repeations of 
+By default, the parser will require one or more repeats of 
 the given pattern (`+`).
 
 ``` python
@@ -202,8 +202,11 @@ intpairslist = intpairs.repeated(sep=r'\s*/\s*')
  - Captured pattern references are not useful in patterns:
    `((?P=), (?(id/name)|)`, `\number` are forbidden.
 
-# Authors, copyright and licensing
+# Copyright and licensing
 
-Written by Yutaka OIWA (AIST).  
-(c) 2018 National Institute of Advanced Industrial Science and Technology.  
+(c) 2018 National Institute of Advanced Industrial Science and Technology.
+
+A part of make-password [AIST program registration #H30PRO-2263].
 Retain the copyright notices for reuse. No warranty.
+
+Written by Yutaka OIWA <y.oiwa@aist.go.jp>.

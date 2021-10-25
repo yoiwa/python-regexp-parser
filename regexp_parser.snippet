@@ -1,5 +1,6 @@
-# regex_parser by Yutaka OIWA (AIST). (c) 2018 AIST.
+# regex_parser. (c) 2018 AIST [a part of reg #H30PRO-2263].
 # Retain the above copyright notice for reuse. No warranty.
+# Written by Yutaka OIWA <y.oiwa@aist.go.jp>.
 import re, functools, inspect
 global _REGEXP_PARSER_DEBUG
 _REGEXP_PARSER_ARGTEST=True
@@ -69,7 +70,7 @@ def tokenparser(rex, **kwargs):
             elif nargs in ('*', (0,)):     simple, empty_ok, mn, mx = True, True, 0, ''
             elif nargs in ('?', (0,1)):    simple, empty_ok, mn, mx = True, True, 0, 0
             else:
-                simple = False
+                simple, mx, mn, empty_ok = False, False, False, False
                                                                 #cut below: numeric-nargs
                 if isinstance(nargs, int): nargs = (nargs, nargs)
                 if len(nargs) > 2 or not isinstance(nargs[0], int): raise ValueError
@@ -222,3 +223,4 @@ def tokenparser(rex, **kwargs):
         return repeated_wrapper
 
     return to_wrap
+## end of regex_parser snippet. (c) 2018 AIST.
