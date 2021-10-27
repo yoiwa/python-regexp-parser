@@ -262,11 +262,3 @@ def tokenparser(rex, **kwargs):
 ##== COPY ABOVE for embedded-use
 
 # Usage examples and test cases are put in regexp_parser_tests.py.
-
-if __name__ == "__main__":
-    full = False
-##cut below: if numeric-nargs is not used
-    full = True
-##cut above: if numeric-nargs is not used
-    import regexp_parser_tests
-    regexp_parser_tests.tests(full)
