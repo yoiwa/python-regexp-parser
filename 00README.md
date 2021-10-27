@@ -34,8 +34,8 @@ Sizes of these variants are approximately as follows:
 
 | variant | import library (`.py`) | include snippet (`.snippet`) |
 |---------|-----------------------:|-----------------------------:|
-| normal  |              420 lines |                    230 lines |
-| simple  |              280 lines |                    120 lines |
+| normal  |              270 lines |                    160 lines |
+| simple  |              230 lines |                    120 lines |
 
 ## Programming interface
 
